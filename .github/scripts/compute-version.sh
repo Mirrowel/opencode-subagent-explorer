@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Release kit version computation (family pattern, structurally aligned
-# across repos). This repo: the package sits at the repo root; the monorepo
-# variant resolves a package subdirectory instead.
+# Lifted from agent-variants' release workflow (family pattern, kept
+# structurally aligned). OpenShare adaptation: the package lives in
+# share-plugin/ inside a monorepo — resolve it from the script location
+# (.github/scripts/ -> repo root -> share-plugin/) instead of assuming the
+# package sits at the repo root like agent-variants.
 #
 # Versioning model
 # ----------------
@@ -40,11 +42,12 @@ set -euo pipefail
 # default minor - an auto release can never open a new x.0.0 line; manual
 # designations bypass it), RELEASE_GATE, PROTECTED_BRANCHES.
 
-PKG_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
+PKG_DIR="$(cd "$(dirname "$0")/../.." && pwd)/share-plugin"
 cd "$PKG_DIR"
 
-kit_conf="$PKG_DIR/.github/scripts/release-kit.conf"
-# kit library (conf + semver/tag helpers + path filters)
+kit_conf="$(cd .. && pwd)/.github/scripts/release-kit.conf"
+# kit library (conf + semver/tag helpers + path filters); sourced from the
+# conf's directory because this script cd'd into PKG_DIR already
 KIT_CONF="$kit_conf"
 # shellcheck disable=SC1091
 . "$(dirname "$kit_conf")/kit-lib.sh"
@@ -66,14 +69,40 @@ tag_points_at_head() {
 
 release_relevant_changes() {
   local previous_tag="$1"
-  local changed_files
+  local changed_files relevant_files="" f stampable m
+  # paths are repo-root-relative, so run git from the monorepo root
+  # (PKG_DIR/..) even though the script cd'd into the package dir
   if [ -n "$previous_tag" ]; then
-    changed_files="$(git diff --name-only "$previous_tag..HEAD")"
+    changed_files="$(git -C .. diff --name-only "$previous_tag..HEAD")"
   else
-    changed_files="$(git ls-tree -r --name-only HEAD)"
+    changed_files="$(git -C .. ls-tree -r --name-only HEAD)"
   fi
 
-  printf '%s\n' "$changed_files" | kit_any_match "$RELEASE_RE"
+  # Release stamps rewrite every manifest and lockfile version field, so
+  # a sync that only carries stamps back into a branch must not arm a
+  # release: stamp-only versions of those files are dropped before the
+  # path match. Anything else (src, docs-in-paths, a manifest with real
+  # dependency lines) counts as before.
+  while IFS= read -r f; do
+    [ -z "$f" ] && continue
+    stampable=false
+    for m in $MANIFESTS; do
+      [ "$f" = "$m" ] && { stampable=true; break; }
+    done
+    case "$f" in
+      */package-lock.json|*/npm-shrinkwrap.json) stampable=true ;;
+    esac
+    if [ "$stampable" = true ] && [ -n "$previous_tag" ] \
+      && kit_stamp_only "$previous_tag" "$f"; then
+      continue
+    fi
+    relevant_files="$relevant_files$f
+"
+  done <<EOF
+$changed_files
+EOF
+
+  printf '%s\n' "$relevant_files" | kit_any_match "$RELEASE_RE"
 }
 
 conventional_bump_since() {
@@ -144,8 +173,8 @@ package_name="$(node -p "require('./package.json').name")"
 # version carrier) reads as its base - the suffix is an iteration, never a
 # base line.
 intent_version="0.0.0"
-if [ -f VERSION ]; then
-  candidate_version="$(tr -d '[:space:]' < VERSION)"
+if [ -f ../VERSION ]; then
+  candidate_version="$(tr -d '[:space:]' < ../VERSION)"
   if printf '%s\n' "$candidate_version" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$' > /dev/null; then
     intent_version="$(base_of "$candidate_version")"
   fi

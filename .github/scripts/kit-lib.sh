@@ -161,19 +161,34 @@ kit_any_match() {
   KIT_RE="$1" awk '$0 ~ "^(" ENVIRON["KIT_RE"] ")$" { found = 1 } END { exit found ? 0 : 1 }'
 }
 
+# True when <file>'s diff <ref>..HEAD carries only version-field lines.
+# The release stamp rewrites every manifest and lockfile version field,
+# so a stamp-only change must never arm a release or a publish - only a
+# diff with lines beyond "version" fields counts as real (a dependency
+# move always has them: ranges, resolved URLs, integrity hashes).
+kit_stamp_only() {
+  git diff "$1..HEAD" -- "$2" | awk '
+    /^[+-][^+-]/ { if ($0 !~ /"version"/) { real = 1; exit } }
+    END { exit real ? 0 : 1 }'
+  # awk 0 = has non-version hunks = real change; invert to "stamp only"
+  [ $? -ne 0 ]
+}
+
 # Print which part a file belongs to; empty for root-level files (docs,
-# workflows). Single-package repos set KIT_DEFAULT_PART in the conf so their
-# files map to one part instead of "none". Always exits 0: callers run under
-# set -e and an unmatched file is a normal case, not a failure.
+# workflows). The mapping is config-driven: PART_MAP in release-kit.conf
+# lists "path-prefix:part" pairs (list order decides precedence).
+# Single-package repos skip PART_MAP and set KIT_DEFAULT_PART in the conf
+# so their files map to one part instead of "none". Always exits 0:
+# callers run under set -e and an unmatched file is a normal case, not a
+# failure.
 kit_part_of() {
-  case "$1" in
-    share-plugin/*) echo "plugin" ;;
-    share-worker/*) echo "worker" ;;
-    share-server/*) echo "server" ;;
-    share-viewer/*) echo "viewer" ;;
-    tools/*) echo "tools" ;;
-    website/*) echo "website" ;;
-    *) if [ -n "${KIT_DEFAULT_PART:-}" ]; then echo "$KIT_DEFAULT_PART"; fi ;;
-  esac
+  local entry prefix
+  for entry in ${PART_MAP:-}; do
+    prefix="${entry%%:*}"
+    case "$1" in
+      "$prefix"/*) echo "${entry#*:}"; return 0 ;;
+    esac
+  done
+  if [ -n "${KIT_DEFAULT_PART:-}" ]; then echo "$KIT_DEFAULT_PART"; fi
   return 0
 }
