@@ -278,6 +278,7 @@ jobs:
           NPM_PUBLISHED: ${{ steps.npm-changed.outputs.changed }}
           PRERELEASE: ${{ needs.version.outputs.prerelease }}
           RELEASE_NOTES: ${{ inputs.release_notes }}
+          REPO_HAS_DISCUSSIONS: ${{ github.event.repository.has_discussions }}
         run: bash .github/scripts/generate-release-notes.sh
 
       - name: Notes preview (dry run)
