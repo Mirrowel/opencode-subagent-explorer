@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Lifted from agent-variants' release workflow (family pattern, kept
-# structurally aligned). OpenShare adaptation: the package lives in
-# share-plugin/ inside a monorepo — resolve it from the script location
-# (.github/scripts/ -> repo root -> share-plugin/) instead of assuming the
-# package sits at the repo root like agent-variants.
+# Release kit version computation (family pattern, structurally aligned
+# across repos). This repo: the package sits at the repo root; the monorepo
+# variant (openshare) resolves a package subdirectory instead. The kit
+# sync must not overwrite this file with that variant: its path assumptions
+# (package subdir, repo root one level up) do not hold here.
 #
 # Versioning model
 # ----------------
@@ -42,12 +42,11 @@ set -euo pipefail
 # default minor - an auto release can never open a new x.0.0 line; manual
 # designations bypass it), RELEASE_GATE, PROTECTED_BRANCHES.
 
-PKG_DIR="$(cd "$(dirname "$0")/../.." && pwd)/share-plugin"
+PKG_DIR="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$PKG_DIR"
 
-kit_conf="$(cd .. && pwd)/.github/scripts/release-kit.conf"
-# kit library (conf + semver/tag helpers + path filters); sourced from the
-# conf's directory because this script cd'd into PKG_DIR already
+kit_conf="$PKG_DIR/.github/scripts/release-kit.conf"
+# kit library (conf + semver/tag helpers + path filters)
 KIT_CONF="$kit_conf"
 # shellcheck disable=SC1091
 . "$(dirname "$kit_conf")/kit-lib.sh"
@@ -70,12 +69,11 @@ tag_points_at_head() {
 release_relevant_changes() {
   local previous_tag="$1"
   local changed_files relevant_files="" f stampable m
-  # paths are repo-root-relative, so run git from the monorepo root
-  # (PKG_DIR/..) even though the script cd'd into the package dir
+  # paths are repo-root-relative, and the repo root is the working directory
   if [ -n "$previous_tag" ]; then
-    changed_files="$(git -C .. diff --name-only "$previous_tag..HEAD")"
+    changed_files="$(git diff --name-only "$previous_tag..HEAD")"
   else
-    changed_files="$(git -C .. ls-tree -r --name-only HEAD)"
+    changed_files="$(git ls-tree -r --name-only HEAD)"
   fi
 
   # Release stamps rewrite every manifest and lockfile version field, so
@@ -173,8 +171,8 @@ package_name="$(node -p "require('./package.json').name")"
 # version carrier) reads as its base - the suffix is an iteration, never a
 # base line.
 intent_version="0.0.0"
-if [ -f ../VERSION ]; then
-  candidate_version="$(tr -d '[:space:]' < ../VERSION)"
+if [ -f VERSION ]; then
+  candidate_version="$(tr -d '[:space:]' < VERSION)"
   if printf '%s\n' "$candidate_version" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+(-[a-z0-9.]+)?$' > /dev/null; then
     intent_version="$(base_of "$candidate_version")"
   fi
