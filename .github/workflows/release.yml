@@ -72,7 +72,12 @@ permissions:
   id-token: write
 
 concurrency:
-  group: release-${{ github.event_name == 'workflow_dispatch' && inputs.channel || github.ref_name }}
+  # One group for the whole repository. Releases are infrequent and every
+  # run publishes and writes back, so two of them must never overlap. Keying
+  # by branch or by the dispatch channel input both left a pair unserialized
+  # (a `latest` dispatch against a push to main; a dispatch on main with the
+  # channel `dev` against a push to dev).
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -141,7 +146,7 @@ jobs:
             echo "| --- | --- |"
             echo "| Computed version | \`${{ steps.version.outputs.version }}\` |"
             echo "| Channel | \`${{ steps.version.outputs.channel }}\` |"
-            echo "| Repo pre-stamped | ${{ steps.version.outputs.repo_stamped }} |"
+            echo "| Version already on tip | ${{ steps.version.outputs.repo_stamped }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
   gate-approve:
@@ -320,8 +325,12 @@ jobs:
         # records its version on the branch - VERSION (base) + all manifests
         # (full) - so files, tags, and npm always agree. [skip ci] stops the
         # stamp commit from re-triggering this workflow (it touches
-        # paths-filtered files). A locally staged tip (`release-kit.sh stage`)
-        # already matches and makes this a no-op.
+        # paths-filtered files). A tip that already carries the version
+        # makes this a no-op. `git add -u` also records tracked files the
+        # build regenerated (schema.json), so the branch holds what was
+        # shipped; the steps above first put `.github` back, because the
+        # notes step substitutes the repository url into the tracked
+        # cliff.toml.
         if: inputs.dry_run != true && needs.version.outputs.repo_stamped != 'true'
         working-directory: ${{ github.workspace }}
         run: |
@@ -329,7 +338,9 @@ jobs:
           git config user.email "release-bot@users.noreply.github.com"
           branch="${{ github.ref_name }}"
           manifests="$(sed -n 's/^MANIFESTS="\([^"]*\)"/\1/p' .github/scripts/release-kit.conf)"
+          git checkout -- .github
           git add VERSION $manifests package-lock.json
+          git add -u
           git commit -m "[skip ci] release: ${{ needs.version.outputs.version }}" --allow-empty
           git pull --rebase --autostash origin "$branch"
           git push origin "$branch"
