@@ -237,9 +237,11 @@ class FakeSessionNamespace {
 
   const run = (name, setup) => {
     const home = mkdtempSync(join(tmpdir(), `se-selfwire-${name}-`))
-    const env = { ...process.env, USERPROFILE: home, HOME: home, OPENCODE_CONFIG_DIR: join(home, ".config", "opencode") }
-    env.OPENCODE_CONFIG = undefined
-    const dir = join(home, ".config", "opencode")
+    // The config folder and the home folder both live under the temp dir, so the test never reads the developer's real config.
+    const env = { ...process.env, XDG_CONFIG_HOME: join(home, "xdg"), OPENCODE_TEST_HOME: home }
+    delete env.OPENCODE_CONFIG
+    delete env.OPENCODE_CONFIG_DIR
+    const dir = join(home, "xdg", "opencode")
     mkdirSync(dir, { recursive: true })
     setup(dir, home)
     const result = ensureTuiRegistration({ env })
@@ -258,7 +260,7 @@ class FakeSessionNamespace {
     writeFileSync(join(dir, "opencode.json"), JSON.stringify({ plugin: ["@mirrowel/opencode-subagent-explorer"] }))
   })
   ok(wired.result.status === "wired", "server registration gets mirrored")
-  ok(Array.isArray(wired.read(".config/opencode/tui.json")?.plugin) && wired.read(".config/opencode/tui.json").plugin[0] === "@mirrowel/opencode-subagent-explorer", "tui.json carries the mirrored entry")
+  ok(Array.isArray(wired.read("xdg/opencode/tui.json")?.plugin) && wired.read("xdg/opencode/tui.json").plugin[0] === "@mirrowel/opencode-subagent-explorer", "tui.json carries the mirrored entry")
 
   const project = run("project", (dir, home) => {
     writeFileSync(join(dir, "opencode.json"), JSON.stringify({ plugin: ["other"] }))
@@ -285,7 +287,7 @@ class FakeSessionNamespace {
     writeFileSync(join(dir, "tui.json"), JSON.stringify({ plugin: ["@mirrowel/opencode-subagent-explorer", "@mirrowel/opencode-subagent-explorer"] }))
   })
   ok(corrected.result.status === "corrected", "duplicate tui entries are corrected")
-  ok(corrected.read(".config/opencode/tui.json")?.plugin.length === 1, "correction deduped the tui entries")
+  ok(corrected.read("xdg/opencode/tui.json")?.plugin.length === 1, "correction deduped the tui entries")
   for (const fixture of [notRegistered, wired, project, studio, already, corrected]) fixture.cleanup()
 }
 
@@ -298,15 +300,23 @@ class FakeSessionNamespace {
   ok(tui.id === "subagent-explorer" && typeof tui.tui === "function" && typeof tui.setup === "function", "tui default is dual-target {id, tui, setup}")
 }
 
-// --- AV awareness: sidecar loading ---
+// --- AV awareness: sidecar loading (layered like agent-variants reads it) ---
 
 {
-  const empty = loadAvSidecar(join(tmpdir(), "definitely-missing-dir-xyz"))
+  const nowhere = mkdtempSync(join(tmpdir(), "se-av-none-"))
+  const empty = loadAvSidecar({ directory: nowhere, env: { XDG_CONFIG_HOME: join(nowhere, "xdg"), OPENCODE_TEST_HOME: join(nowhere, "home") } })
   ok(empty.parents.size === 0, "missing sidecar -> empty parents (fail-soft)")
+  rmSync(nowhere, { recursive: true, force: true })
 
   const home = mkdtempSync(join(tmpdir(), "se-av-"))
+  const xdg = join(home, "xdg")
+  const project = join(home, "work", "repo")
+  const globalDir = join(xdg, "opencode")
+  mkdirSync(globalDir, { recursive: true })
+  mkdirSync(join(project, ".opencode"), { recursive: true })
+  // The sidecar sits in OpenCode's global config folder, as agent-variants writes it.
   writeFileSync(
-    join(home, "agent-variants.jsonc"),
+    join(globalDir, "agent-variants.jsonc"),
     `// agent-variants sidecar
 {
   "agents": {
@@ -317,14 +327,28 @@ class FakeSessionNamespace {
 }`,
     "utf8",
   )
-  const sidecar = loadAvSidecar(home)
-  ok(sidecar.parents.get("explore")?.disableBase === true, "sidecar: disable_base parsed")
+  const env = { XDG_CONFIG_HOME: xdg, OPENCODE_TEST_HOME: home }
+  // The regression this replaces: the reader used to look in the PARENT of the config folder and never found the file.
+  const sidecar = loadAvSidecar({ directory: project, worktree: project, env })
+  ok(sidecar.parents.get("explore")?.disableBase === true, "sidecar: disable_base parsed from the global config folder")
   ok(sidecar.parents.get("general")?.disableBase === false, "sidecar: full disable beats disable_base")
   ok(sidecar.parents.get("plan")?.disableBase === false, "sidecar: plain parent not base-disabled")
   ok(sidecar.parents.size === 3, "sidecar: all parents parsed (comments tolerated)")
   ok(sidecar.aliases.get("explore-seek") === "explore", "sidecar: custom variant name -> alias")
   ok(sidecar.aliases.get("explore-bunny") === "explore", "sidecar: unnamed variant -> parent-key alias (mirrors AV's variantName)")
   ok(!sidecar.aliases.has("explore-gone"), "sidecar: disabled variants excluded from the alias set")
+
+  // A project's own file overlays the global one.
+  writeFileSync(join(project, ".opencode", "agent-variants.jsonc"), JSON.stringify({ agents: { explore: { disable_base: false, variants: { bunny: { disable: true }, review: {} } } } }))
+  const layered = loadAvSidecar({ directory: project, worktree: project, env })
+  ok(layered.parents.get("explore")?.disableBase === false, "project layer: disable_base overridden to false")
+  ok(!layered.aliases.has("explore-bunny") && layered.aliases.has("explore-review"), "project layer: a variant switched off, a variant added")
+  ok(layered.aliases.has("explore-seek") && layered.parents.has("general") && layered.parents.has("plan"), "project layer: everything it does not mention is inherited")
+  ok(loadAvSidecar({ directory: join(home, "elsewhere"), env }).parents.get("explore")?.disableBase === true, "another folder does not see the project's file")
+
+  // A file that does not parse is skipped; the rest still loads.
+  writeFileSync(join(project, ".opencode", "agent-variants.jsonc"), "{ not json")
+  ok(loadAvSidecar({ directory: project, worktree: project, env }).parents.get("explore")?.disableBase === true, "a broken project file is left out (fail-soft)")
   rmSync(home, { recursive: true, force: true })
 }
 

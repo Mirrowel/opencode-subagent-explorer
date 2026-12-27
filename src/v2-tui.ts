@@ -15,6 +15,7 @@
  */
 
 import { createSignal } from "solid-js"
+import { globalConfigDir } from "./config-layers.js"
 import { declarePaletteCategory, schedulePaletteReconcile } from "./palette-category.js"
 import type { TuiHostApi, TuiHostKeymapLayer } from "./tui-host.js"
 import { mainMenu } from "./wizard.js"
@@ -150,10 +151,10 @@ export function buildV2HostApi(context: V2TuiContext): TuiHostApi {
     get provider() {
       return []
     },
-    get path() {
-      const dir = locationRef()?.directory ?? process.cwd()
-      return { config: dir, directory: dir, worktree: dir }
-    },
+      get path() {
+        const dir = locationRef()?.directory ?? process.cwd()
+        return { config: globalConfigDir("v2", process.env), directory: dir, worktree: dir }
+      },
   }
 
   // --- dialog bridging (see module doc comment) ---

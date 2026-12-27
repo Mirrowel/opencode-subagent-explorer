@@ -1,0 +1,7 @@
+{
+  "src/config-layers.ts": "3b050684cf251e0633698d8e283a47750fe5dd64f6281f4338748a7b7974b703",
+  "src/jsonc-edit.ts": "1b72bdcd793c5570160498d009a154b0783f4a0ebe00b53dc6cc74266ba2366d",
+  "src/selfwire-core.ts": "3585413a1365df28d67162af97c97553a550630a30bfc4075b21b29ea2b48325",
+  "scripts/config-layers-tests.mjs": "e2fa7a8d7ead47c61288330a69b81f420f40e9a93bfb2947f5fb1c62a8f72861",
+  "scripts/shared-copies-check.mjs": "b14fa267ede7034b26eecb592ce35b0efb986a54b5cef85ebfb81cd14a8cbd60"
+}

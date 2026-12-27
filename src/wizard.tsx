@@ -69,11 +69,9 @@ export type TreeAction =
   | { type: "size" }
   | { type: "exit" }
 
-function globalConfigDirOf(api: TuiPluginApi): string | undefined {
-  const config = api.state.path?.config
-  if (!config) return undefined
-  const index = Math.max(config.lastIndexOf("/"), config.lastIndexOf("\\"))
-  return index > 0 ? config.slice(0, index) : undefined
+/** v2 hosts keep their sidecar in a different set of folders (no `~/.opencode` layer); the v2 TUI adapter sets `hostVersion: 2`. */
+function hostOf(api: TuiPluginApi): "v1" | "v2" {
+  return api.hostVersion === 2 ? "v2" : "v1"
 }
 
 export async function loadExplorerData(api: TuiPluginApi, directory: string, rootOverride?: string): Promise<ExplorerData | undefined> {
@@ -81,7 +79,8 @@ export async function loadExplorerData(api: TuiPluginApi, directory: string, roo
   if (!sessions) return undefined
   const [activeIDs, avSidecar] = await Promise.all([
     fetchActiveSessionIDs(api.client),
-    Promise.resolve(loadAvSidecar(globalConfigDirOf(api))),
+    // The sidecar is read wherever OpenCode reads its own config for this folder, so a project's own file counts.
+    Promise.resolve(loadAvSidecar({ directory, worktree: api.state.path?.worktree || undefined }, hostOf(api))),
   ])
   const rootID = rootOverride ?? currentSessionID(api.currentSessionID?.(), sessions)
   const variantOf = await fetchVariantAttribution(api.client, rootID, directory, new Set(avSidecar.parents.keys()))

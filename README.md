@@ -33,7 +33,7 @@ Deleting a session permanently removes it, its messages, and its history. The pa
 }
 ```
 
-The plugin wires its TUI side automatically (a matching `tui.json` entry is mirrored at the same config level). Works on OpenCode v1 and the v2 beta.
+The plugin wires its TUI side automatically (a matching entry in `tui.json`, or `tui.jsonc`, is mirrored at the same config level; a file it cannot parse is left alone). Works on OpenCode v1 and the v2 beta.
 
 ### With Config Studio
 

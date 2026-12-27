@@ -5,9 +5,11 @@
  * timeout-bounded, and envelope-unwrapping ({data} vs raw) so one code path
  * serves the v1 and v2 hosts and the studio embed alike.
  */
-import { existsSync, readFileSync } from "node:fs"
-
-export type SessionLite = {
+  import { readFileSync } from "node:fs"
+  import { existingLayers, mergeLayers, pluginFileLayers, type HostGeneration, type LayerContext } from "./config-layers.js"
+  import { parseJsoncObject } from "./jsonc-edit.js"
+  
+  export type SessionLite = {
   id: string
   parentID?: string
   title?: string
@@ -147,24 +149,27 @@ export async function fetchActiveSessionIDs(client: unknown): Promise<Set<string
 
 /** Minimal agent-variants sidecar view: which parents exist and which have
  * the base disabled, plus the full alias set (variant name -> parent) used
- * to validate parsed annotations. Absent file / parse errors -> empty
+ * to validate parsed annotations. Absent files / parse errors -> empty
  * (fail-soft). */
 export type AvSidecar = {
   parents: Map<string, { disableBase: boolean }>
   aliases: Map<string, string>
 }
 
-export function loadAvSidecar(globalConfigDir: string | undefined): AvSidecar {
+type AvAgentEntry = { disable_base?: boolean; disable?: boolean; variants?: Record<string, { name?: string; disable?: boolean }> }
+
+/** The blocks agent-variants replaces whole when a higher layer sets them (its own merge rule). */
+const AV_WHOLE_KEYS: ReadonlySet<string> = new Set(["options", "propagate", "inherit", "match", "routing", "taskValidation", "ui"])
+
+/** Reads agent-variants' sidecar the way agent-variants reads it: every file OpenCode loads config from for this folder, the global file first and the project's own files on top. */
+export function loadAvSidecar(ctx: LayerContext, host: HostGeneration = "v1"): AvSidecar {
   const parents = new Map<string, { disableBase: boolean }>()
   const aliases = new Map<string, string>()
-  if (!globalConfigDir) return { parents, aliases }
   try {
-    const path = `${globalConfigDir.replace(/[\\/]+$/, "")}/agent-variants.jsonc`
-    if (!existsSync(path)) return { parents, aliases }
-    const raw = readFileSync(path, "utf8")
-    const json = JSON.parse(stripJsoncComments(raw)) as {
-      agents?: Record<string, { disable_base?: boolean; disable?: boolean; variants?: Record<string, { name?: string; disable?: boolean }> }>
-    }
+    const layers = existingLayers(pluginFileLayers("agent-variants.jsonc", ctx, host))
+    const raws = layers.map((layer) => parseJsoncObject(readFileSync(layer.path, "utf8"))).filter((raw): raw is Record<string, unknown> => raw !== undefined)
+    if (raws.length === 0) return { parents, aliases }
+    const json = mergeLayers<{ agents?: Record<string, AvAgentEntry> }>(raws, { wholeKeys: AV_WHOLE_KEYS })
     for (const [parent, entry] of Object.entries(json.agents ?? {})) {
       if (!entry || typeof entry !== "object") continue
       parents.set(parent, { disableBase: entry.disable_base === true && entry.disable !== true })
@@ -216,14 +221,6 @@ export function variantFromTitle(title: string | undefined, sidecar: AvSidecar):
   if (alias === undefined || sidecar.aliases.size === 0) return undefined
   const parent = sidecar.aliases.get(alias)
   return parent !== undefined ? { alias, parent } : undefined
-}
-
-function stripJsoncComments(text: string): string {
-  // Block comments, line comments, and trailing commas before } or ].
-  return text
-    .replace(/\/\*[\s\S]*?\*\//g, "")
-    .replace(/(^|[^:"'\\])\/\/.*$/gm, "$1")
-    .replace(/,(\s*[}\]])/g, "$1")
 }
 
 /** child session id -> the AV variant that created it (from the parent's

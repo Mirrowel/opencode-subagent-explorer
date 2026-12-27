@@ -68,11 +68,12 @@
     "build": "npm run clean && tsc --outDir dist --declaration && npm run build:tui",
     "build:tui": "bun scripts/build-tui.mjs",
     "ci": "npm run ci:package",
-    "ci:package": "npm run typecheck && npm run build && npm run test:unit && npm run test:tui-reactivity && npm run test:tui-startup && npm run pack:dry-run && npm run test:tui-package",
+    "ci:package": "npm run typecheck && npm run build && npm run test:shared && npm run test:unit && npm run test:tui-reactivity && npm run test:tui-startup && npm run pack:dry-run && npm run test:tui-package",
     "commit:check": "npm run ci",
     "hooks:install": "node scripts/install-git-hooks.mjs",
     "pack:dry-run": "node scripts/pack-dry-run.mjs",
     "test:unit": "node scripts/unit-tests.mjs",
+    "test:shared": "node scripts/shared-copies-check.mjs && node scripts/config-layers-tests.mjs",
     "test:tui-reactivity": "bun --conditions=browser scripts/tui-reactivity-smoke.mjs",
     "test:tui-package": "node scripts/tui-package-smoke.mjs",
     "test:tui-startup": "node scripts/tui-startup-smoke.mjs",
@@ -82,7 +83,7 @@
   "dependencies": {
     "@opencode-ai/plugin": ">=1.14.0",
     "@opentui/solid": "^0.4.1",
-    "comment-json": "^4.2.5",
+    "jsonc-parser": "^3.3.1",
     "solid-js": "1.9.12"
   },
   "devDependencies": {
